@@ -92,6 +92,8 @@ myagents/
 
 ## 快速开始
 
+在 [GitHub Releases](https://github.com/wfu-work/myagents/releases/latest) 下载对应平台的包。Mac 压缩包包含桌面应用、后台程序和安装脚本。Android APK 使用固定的发布证书，无法直接覆盖本地调试版。iOS 真机 IPA 需要自行签名，模拟器版仅适用于 Apple Silicon。
+
 ### 1. 环境准备
 
 - **硬件与系统**：Apple Silicon Mac（macOS 13.0 及以上）
@@ -193,6 +195,18 @@ GOBIN="$tools_dir" go install github.com/nsgo-dev/nsgo/cmd/nsgo@v0.7.0
 
 > [!TIP]
 > **隔离目录本地调试**：可在终端 A 运行 `go run ./cmd/myagentsd -state /绝对路径/私有测试目录 -bridge "$PWD/internal/agent/claude/bridge/claude.mjs"`（测试目录权限须为 `0700`），在终端 B 运行 `MYAGENTS_STATE_DIR=/绝对路径/私有测试目录 go run .`，即可在不影响正式后台服务的前提下调试前后端。切勿让两个服务实例同时操作同一个 Git 工作树。
+
+## 发布新版本
+
+推送形如 `v0.7.0` 的稳定版本标签后，[Release 工作流](.github/workflows/release.yml) 会运行测试、构建四个安装包、签名 Android APK、生成 SHA-256 校验文件，最后发布 GitHub Release。手动选择分支运行时只验证构建，不会发布。发布包以标签为版本号，构建号按 `主版本 × 1000000 + 次版本 × 1000 + 补丁版本` 计算。
+
+```sh
+# 以已推送到 main 的下一版为例
+git tag -a v0.7.1 -m "MyAgents v0.7.1"
+git push origin v0.7.1
+```
+
+Android 发布使用 Actions Secrets 中的 `MYAGENTS_ANDROID_KEYSTORE_B64`（PKCS#12 文件的 Base64，别名 `myagents`）和 `MYAGENTS_ANDROID_PASSWORD`。请备份原始签名密钥，避免升级时更换证书。工作流会核对签名指纹。macOS 使用临时签名，未公证。iOS 真机包不含开发者证书和描述文件。
 
 ## 安全模型与使用边界
 
