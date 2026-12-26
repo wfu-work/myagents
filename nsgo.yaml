@@ -1,0 +1,26 @@
+name: MyAgents
+id: dev.wfu.myagents
+version: 0.7.0
+build_number: 701
+icon:
+  apple: assets/AppIcon.icns
+  png: assets/Icon.png
+  android:
+    png: assets/Icon.png
+    foreground: assets/android-foreground.png
+    background: "#FFFFFF"
+    monochrome: assets/android-monochrome.png
+launch_screen:
+  background: "#FFFFFF"
+  image: assets/Icon.png
+background:
+  refresh: true
+dev:
+  target: native
+apple:
+  info:
+    NSCameraUsageDescription: 扫描电脑上显示的 MyAgents 配对码
+    NSLocalNetworkUsageDescription: 连接你选择的电脑并接收项目会话和代码变更
+android:
+  data_sync: true
+  permissions: [INTERNET, CAMERA, POST_NOTIFICATIONS, WAKE_LOCK]

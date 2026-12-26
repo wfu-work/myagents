@@ -1,0 +1,64 @@
+# NSGo and local builds. Keep the icon assets embedded by Go.
+.nsgo/
+/dist/
+/build/
+/bin/
+*.app/
+*.dSYM/
+*.apk
+*.aab
+*.ipa
+*.dmg
+*.pkg
+/myagents
+/myagentsd
+/runtime/
+
+# Dependencies and test output
+node_modules/
+*.test
+*.prof
+coverage.out
+coverage.html
+/coverage/
+go.work
+go.work.sum
+
+# Local credentials, signing material and machine-specific configuration
+.env
+.env.*
+!.env.example
+!.env.*.example
+.npmrc
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.mobileprovision
+*.provisionprofile
+local.properties
+
+# Private daemon state, including isolated runs from the project root
+*.sock
+*.log
+myagentsd.lock
+device.json
+projects.json
+notification.json
+known_hosts
+.device-*
+.projects-*
+.tunnel-key-*
+/review/
+/state/
+
+# macOS and editors
+.DS_Store
+._*
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
