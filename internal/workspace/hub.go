@@ -197,6 +197,12 @@ func (h *Hub) Watch(ctx context.Context, after uint64) (protocol.Snapshot, error
 				s.Projects = append(s.Projects, p.state)
 			}
 			h.mu.Unlock()
+			// An empty workspace still identifies its host. Discover installed
+			// adapters without opening a repository or starting any sessions.
+			if len(s.Projects) == 0 {
+				s.Machine, _ = os.Hostname()
+				s.Tools = h.reg.Tools()
+			}
 			return s, nil
 		}
 		ch := h.changed

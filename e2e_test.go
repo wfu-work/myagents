@@ -11,6 +11,7 @@ import (
 func TestMain(m *testing.M) { nsgotest.Main(m) }
 
 func TestWelcomeBrand(t *testing.T) {
+	t.Setenv("MYAGENTS_STATE_DIR", t.TempDir())
 	a := nsgotest.Start(t, ui.Root, nsgotest.Size(390, 844))
 	a.WaitFor("id:brand", 5*time.Second)
 	a.Screenshot("welcome-brand")
@@ -26,7 +27,11 @@ func TestPhoneLink(t *testing.T) {
 	a.Type("id:invite", code)
 	a.Press("id:connect")
 	a.WaitFor("id:project", 70*time.Second)
+	a.Screenshot("phone-work")
 	a.Press("id:more")
+	a.Press("id:theme")
+	a.Screenshot("phone-dark")
+	a.Press("id:theme")
 	a.Press("id:alerts")
 	a.WaitFor("id:nativeNotify", 6*time.Second)
 	a.Screenshot("phone-alerts")

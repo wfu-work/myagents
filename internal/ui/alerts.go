@@ -492,8 +492,8 @@ func (d desk) desktopMobilePushCard() node {
 		}
 		return d.frame(
 			line(8, icon(i.MonitorSmartphone, 18, d.blue), text("手机端原生推送", 16, d.fg, true)),
-			text("前往「设备」扫码配对一次后，手机即可长期自动重连，并由 MyAgents 直接接收任务完成、失败与待审批系统通知。", 13, d.mid, false),
-			d.actionLink("pairForPush", "前往设备配对", d.jump("devices")),
+			text("前往「手机配对」扫码一次后，手机即可长期自动重连，并由 MyAgents 直接接收任务完成、失败与待审批系统通知。", 13, d.mid, false),
+			d.actionLink("pairForPush", "前往手机配对", d.jump("devices")),
 		)
 	})
 }
@@ -522,5 +522,9 @@ func (d desk) alerts() node {
 		}
 		return col(12, rows...)
 	}))
-	return colGrow(d.bar("通知中心", d.actionLink("alertDevices", "设备", d.jump("devices"))), scroll(box(css{Padding: c.All(d.inset()), Width: c.Pct(100), MaxWidth: c.Pt(760), AlignSelf: c.AlignCenter, Gap: 22}, parts...)))
+	linkTitle := "远程电脑"
+	if d.local != nil {
+		linkTitle = "手机配对"
+	}
+	return colGrow(d.bar("通知中心", d.actionLink("alertDevices", linkTitle, d.jump("devices"))), scroll(box(css{Padding: c.All(d.inset()), Width: c.Pct(100), MaxWidth: c.Pt(760), AlignSelf: c.AlignCenter, Gap: 22}, parts...)))
 }

@@ -3,7 +3,6 @@
 package ui
 
 import (
-	"context"
 	"myagents/internal/daemon"
 	"myagents/internal/remote"
 	"os"
@@ -11,21 +10,12 @@ import (
 
 const desktop = true
 
-func openLocal(ctx context.Context, path string) (controller, string, error) {
+func openLocal() (controller, error) {
 	dir, e := daemon.DefaultDir()
 	if e != nil {
-		return nil, "", e
+		return nil, e
 	}
-	b := daemon.Dial(dir)
-	var id string
-	if path != "" {
-		id, e = b.Add(ctx, path)
-		if e != nil {
-			b.Close()
-			return nil, "", e
-		}
-	}
-	return b, id, nil
+	return daemon.Dial(dir), nil
 }
 func addresses() []string { return remote.Addresses() }
 func envStart(a *app) {

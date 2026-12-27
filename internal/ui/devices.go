@@ -55,7 +55,13 @@ func (a *app) sharing(action, ip string) {
 }
 func (d desk) devices() node {
 	state := d.snap.GetUntracked()
-	meta := line(11, icon(i.Monitor, 30, d.blue), flexBox(col(3, short(state.Machine, 18, d.fg, true), short(state.Project, 13, d.mid, false))), dot(d.good), text("已连接", 12, d.good, true))
+	label := state.Project
+	if d.local != nil {
+		label = "这台电脑"
+	} else if label == "" {
+		label = "远程工作区"
+	}
+	meta := line(11, icon(i.Monitor, 26, d.blue), flexBox(col(3, short(d.machineName(), 18, d.fg, true), short(label, 13, d.mid, false))), d.hostStatus())
 	body := dynamic(func() node {
 		if d.local == nil {
 			return col(10, text("远程工作区", 17, d.fg, true), text("已与电脑建立加密连接。电脑重启或网络波动后将自动重连，无需反复扫码。在电脑上关闭共享可立即撤销此设备的远程权限。", 14, d.mid, false))
@@ -72,9 +78,9 @@ func (d desk) devices() node {
 					if info.Status != "" {
 						statusLine += " · " + info.Status
 					}
-					return col(14, text("外网手机已配对", 17, d.fg, true), text(statusLine, 13, d.good, true), text("桌面应用退出或电脑重启后，后台服务会自动恢复同一外网通道，手机自动重连无需重复扫码。授权有效期最长一年。", 14, d.mid, false), stop)
+					return col(14, text("外网设备已配对", 17, d.fg, true), text(statusLine, 13, d.good, true), text("桌面应用退出或电脑重启后，后台服务会自动恢复同一外网通道，配对设备可自动重连。授权有效期最长一年。", 14, d.mid, false), stop)
 				}
-				return col(16, text("一台手机已配对", 17, d.fg, true), text(info.Address+" · 退出桌面端或重启电脑后共享自动恢复。授权涵盖当前及以后添加的项目，最长一年。", 14, d.mid, false), stop)
+				return col(16, text("一台设备已配对", 17, d.fg, true), text(info.Address+" · 退出桌面端或重启电脑后共享自动恢复。授权涵盖当前及以后添加的项目，最长一年。", 14, d.mid, false), stop)
 			}
 			if code == "" {
 				return col(10, text(info.Address, 14, d.warn, false), stop)
@@ -90,10 +96,10 @@ func (d desk) devices() node {
 				d.cx.SetClipboard(code, c.ClipboardOptions{Sensitive: true, Expire: 90 * time.Second})
 				d.notice.Set("已复制，配对内容仅供你自己的设备使用")
 			}
-			return col(10, text("用手机上的 MyAgents 扫码", 17, d.fg, true), text("配对码在 3 分钟内有效，仅可使用一次。请勿截图转发。", 13, d.mid, false), image, line(8, d.button("copyInvite", "复制配对内容", i.Copy, false, copyKey), gap(), stop))
+			return col(10, text("在另一台设备上扫码或粘贴配对内容", 17, d.fg, true), text("配对码在 3 分钟内有效，仅可使用一次。请勿截图转发。", 13, d.mid, false), image, line(8, d.button("copyInvite", "复制配对内容", i.Copy, false, copyKey), gap(), stop))
 		}
-		items := []node{text("手机远程操作", 18, d.fg, true), text("配对后，手机可以访问所有已打开及以后添加的项目，查看代码差异、会话，发起任务和批准操作。退出桌面端后仍可控制，仅授权自己的手机。", 14, d.mid, false)}
-		items = append(items, d.frame(line(8, icon(i.Globe, 18, d.blue), text("持久外网连接", 16, d.fg, true)), text("Mac 通过独立 Ed25519 密钥向 srv.us 建立固定域名出站通道并自动守护重连，任务与授权全程由内层 TLS 1.3 加密。首次扫码后，电脑重启或网络切换手机都能自动重连。", 13, d.mid, false), d.button("relay", "开启外网连接", i.QrCode, true, func() { d.sharing("relay", "") })))
+		items := []node{text("用手机操作这台电脑", 18, d.fg, true), text("选择下方一种方式生成二维码，再用手机上的 MyAgents 扫码。配对设备可访问当前和以后添加的所有项目、发起任务和审批操作。仅授权自己的设备。", 14, d.mid, false)}
+		items = append(items, d.frame(line(8, icon(i.Globe, 18, d.blue), text("外网连接", 16, d.fg, true)), text("适合外出时使用。通过 srv.us 建立加密通道，切换网络或重启电脑后可自动重连。", 13, d.mid, false), d.button("relay", "开启外网连接", i.QrCode, true, func() { d.sharing("relay", "") })))
 
 		items = append(items, d.rule(), text("局域网与私有组网", 16, d.fg, true), text("同一 Wi-Fi 可直接连接。长期跨网访问时，在两端登录同一个 Tailscale 网络，选择下方组网地址。", 13, d.mid, false))
 		ips := addresses()
@@ -109,15 +115,20 @@ func (d desk) devices() node {
 		}
 		return col(14, items...)
 	})
-	close := d.button("disconnect", "断开工作区", i.LogOut, false, func() { r := d.r; r.confirm = true; d.nav.Set(r) })
+	notifications := d.actionLink("manageAlerts", "通知与手机推送", d.jump("alerts"))
+	if d.local != nil {
+		return colGrow(d.bar("手机配对", d.button("pairBack", "返回工作台", i.ArrowLeft, false, d.jump("work"))), d.centerContent(meta, d.rule(), body, d.rule(), notifications))
+	}
+	exit := "断开工作区"
+	if d.onDesktop {
+		exit = "返回本机"
+	}
+	close := d.button("disconnect", exit, i.LogOut, false, func() { r := d.r; r.confirm = true; d.nav.Set(r) })
 	if d.r.confirm {
-		warning := "断开会清除本机未发草稿。"
-		if d.local != nil {
-			warning += "后台任务和已开启的手机共享会继续运行。"
-		}
+		warning := "断开会清除这台设备上未发送的远程草稿，远程任务会继续运行。"
 		close = col(10, text(warning, 14, d.warn, false), line(8, d.button("cancel", "取消", nil, false, d.jump("devices")), d.button("confirm", "确认断开", nil, true, d.disconnect)))
 	}
-	return colGrow(d.bar("设备", d.mode()), scroll(box(css{Gap: 20, Padding: c.All(d.inset()), Width: c.Pct(100), MaxWidth: c.Pt(760), AlignSelf: c.AlignCenter}, meta, d.rule(), body, d.rule(), d.actionLink("manageAlerts", "通知与手机推送", d.jump("alerts")), close)))
+	return colGrow(d.bar("远程电脑"), d.centerContent(meta, d.rule(), body, d.rule(), notifications, close))
 }
 func (d desk) history() node {
 	return colGrow(d.bar("活动记录"), dynamic(func() node {

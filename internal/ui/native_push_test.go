@@ -14,6 +14,8 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
+func phoneRoot(cx *c.Scope) c.Node { return root(cx, false) }
+
 func TestMain(m *testing.M) { nsgotest.Main(m) }
 
 type stubHub struct {
@@ -101,7 +103,7 @@ func TestNativeBackgroundRefreshPushAndDedupe(t *testing.T) {
 	defer srv.Close()
 	invite, _ := srv.Info()
 
-	a := nsgotest.Start(t, Root, nsgotest.Size(390, 844), nsgotest.BackgroundRefresh())
+	a := nsgotest.Start(t, phoneRoot, nsgotest.Size(390, 844), nsgotest.BackgroundRefresh())
 	a.NotificationPermission = c.NotificationsGranted
 
 	a.Type("id:invite", invite)
@@ -166,7 +168,7 @@ func TestAutoReconnectWaitsAcrossServerReboot(t *testing.T) {
 	}
 	invite, _ := srv.Info()
 
-	a := nsgotest.Start(t, Root, nsgotest.Size(390, 844))
+	a := nsgotest.Start(t, phoneRoot, nsgotest.Size(390, 844))
 	a.Type("id:invite", invite)
 	a.Press("id:connect")
 	a.WaitFor("id:project", 10*time.Second)
@@ -204,7 +206,7 @@ func TestNativePushEventFilters(t *testing.T) {
 	defer srv.Close()
 	invite, _ := srv.Info()
 
-	a := nsgotest.Start(t, Root, nsgotest.Size(390, 844), nsgotest.BackgroundRefresh())
+	a := nsgotest.Start(t, phoneRoot, nsgotest.Size(390, 844), nsgotest.BackgroundRefresh())
 	a.NotificationPermission = c.NotificationsGranted
 
 	a.Type("id:invite", invite)

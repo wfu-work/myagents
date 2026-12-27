@@ -1,7 +1,7 @@
 name: MyAgents
 id: dev.wfu.myagents
-version: 0.7.0
-build_number: 701
+version: 0.7.1
+build_number: 7001
 icon:
   apple: assets/AppIcon.icns
   png: assets/Icon.png

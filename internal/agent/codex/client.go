@@ -21,8 +21,9 @@ import (
 
 type Adapter struct{ Binary string }
 
-func (Adapter) Tool() protocol.Tool {
-	return protocol.Tool{ID: "codex", Name: "Codex", Available: true, Resume: true, Interrupt: true, Approval: true, Steer: true}
+func (a Adapter) Tool() protocol.Tool {
+	_, err := exec.LookPath(binary(a.Binary))
+	return protocol.Tool{ID: "codex", Name: "Codex", Available: err == nil, Resume: true, Interrupt: true, Approval: true, Steer: true}
 }
 
 type packet struct {

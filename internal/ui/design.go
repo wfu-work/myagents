@@ -25,7 +25,12 @@ type pts = c.Points
 type svg = func() *c.SVG
 
 func box(s css, kids ...node) node { return c.View{Style: s, Children: kids} }
-func gap() node                    { return box(css{FlexGrow: 1}) }
+
+// NSGo leaves buttons, inputs and scroll views inside a drag area interactive.
+func dragArea(s css, kids ...node) node {
+	return c.View{Style: s, Desktop: c.DesktopViewProps{WindowDrag: c.WindowDragOn}, Children: kids}
+}
+func gap() node { return box(css{FlexGrow: 1}) }
 func line(g pts, kids ...node) node {
 	return box(css{Direction: c.Row, AlignItems: c.AlignCenter, Gap: g}, kids...)
 }
@@ -90,7 +95,7 @@ func (d desk) bar(title string, extra ...node) node {
 		h = 60
 		sz = 20
 	}
-	return box(css{Height: c.Pt(h), Direction: c.Row, AlignItems: c.AlignCenter, Gap: 10, Padding: c.Symmetric(0, d.inset()), Borders: c.Edges{Bottom: .6}, BorderColor: d.line}, append([]node{short(title, sz, d.fg, true), gap()}, extra...)...)
+	return dragArea(css{Height: c.Pt(h), Direction: c.Row, AlignItems: c.AlignCenter, Gap: 10, Padding: c.Symmetric(0, d.inset()), Borders: c.Edges{Bottom: .6}, BorderColor: d.line}, append([]node{short(title, sz, d.fg, true), gap()}, extra...)...)
 }
 func (d desk) button(id, name string, draw svg, primary bool, fn func()) node {
 	h := pts(33)

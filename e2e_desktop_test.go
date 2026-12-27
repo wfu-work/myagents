@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"myagents/internal/agent"
 	"myagents/internal/agent/antigravity"
@@ -18,6 +19,26 @@ import (
 	"testing"
 	"time"
 )
+
+func TestTitleBarNotice(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("uses simulated window controls")
+	}
+	t.Setenv("MYAGENTS_STATE_DIR", t.TempDir())
+	bar := core.Edges{Top: titleBarHeight, Left: 86, Right: 100}
+	env := core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, TitleBar: bar}
+	a := nsgotest.Start(t, ui.Root, nsgotest.Size(540, 800), nsgotest.Environment(env))
+	a.WaitFor("id:retryLocal", 5*time.Second)
+	message := a.Find("text:无法连接 MyAgents 后台，请先运行安装服务脚本")
+	closeButton := a.Find("id:dismiss").Bounds()
+	if message.Bounds().Origin.X < bar.Left || closeButton.Origin.X+closeButton.Size.Width > 540-bar.Right {
+		t.Fatalf("notice overlaps window controls: %v, %v", message.Bounds(), closeButton)
+	}
+	a.Press("id:dismiss")
+	if a.Exists("id:dismiss") || a.Find("id:retryLocal").Bounds().Origin.Y < bar.Top {
+		t.Fatal("dismissing notice did not restore the title area")
+	}
+}
 
 func sampleDir(t *testing.T) string {
 	root, _ := filepath.EvalSymlinks(t.TempDir())
@@ -37,11 +58,35 @@ func TestLocalProject(t *testing.T) {
 	if os.Getenv("MYAGENTS_STATE_DIR") == "" {
 		t.Fatal("需要指定独立的测试服务目录")
 	}
-	a := nsgotest.Start(t, ui.Root, nsgotest.Size(1340, 840))
+	// The native test host starts without main's window options.
+	a := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		cx.SetTitleBar(core.TitleBarHidden, titleBarHeight)
+		return ui.Root(cx)
+	}, nsgotest.Size(1340, 840))
 	root := sampleDir(t)
-	a.Screenshot("welcome")
-	a.Type("id:path", root)
-	a.Press("id:open")
+	a.WaitFor("id:pickProject", 10*time.Second)
+	if a.Exists("id:invite") || a.Exists("id:relay") {
+		t.Fatal("pairing form on local home")
+	}
+	a.Screenshot("desktop-home")
+	a.Press("id:theme")
+	a.Screenshot("desktop-home-dark")
+	a.Press("id:theme")
+	a.Press("id:pairPhone")
+	a.WaitFor("id:relay", 5*time.Second)
+	a.Screenshot("desktop-pair")
+	a.Press("id:pairBack")
+	a.Press("id:linkComputer")
+	a.WaitFor("id:invite", 5*time.Second)
+	a.Screenshot("desktop-connect")
+	a.Press("id:connect")
+	a.WaitFor("id:dismiss", 5*time.Second)
+	a.Press("id:localBack")
+	a.WaitFor("id:manual", 5*time.Second)
+	a.Press("id:manual")
+	a.Screenshot("desktop-add")
+	a.Type("id:extraPath", root)
+	a.Press("id:addProject")
 	a.WaitFor("id:project", 20*time.Second)
 	a.WaitFor("id:brand", 5*time.Second)
 	a.Screenshot("desktop-work")
@@ -54,6 +99,7 @@ func TestLocalProject(t *testing.T) {
 	a.Press("id:expand")
 	a.WaitFor("id:collapse", 5*time.Second)
 	a.Press("id:switchProject")
+	a.Press("id:toAdd")
 	second := filepath.Join(filepath.Dir(root), "design-system")
 	if e := exec.Command("git", "init", "-q", second).Run(); e != nil {
 		t.Fatal(e)
@@ -86,11 +132,16 @@ func TestLocalProject(t *testing.T) {
 	a.Screenshot("desktop-alerts")
 	a.Press("id:devices")
 	a.Screenshot("desktop-devices")
-	a.Press("id:disconnect")
-	a.Press("id:confirm")
-	a.WaitFor("id:open", 4*time.Second)
-	a.Press("id:rejoin")
+	a.Press("id:pairBack")
 	a.WaitFor("id:workspace1", 8*time.Second)
+	a.Press("id:remote")
+	a.Type("id:invite", "invalid")
+	a.Press("id:connect")
+	a.WaitFor("id:dismiss", 5*time.Second)
+	a.Press("id:localBack")
+	a.WaitFor("id:workspace1", 5*time.Second)
+	a.Press("id:switchProject")
+	a.WaitFor("id:recent0", 5*time.Second)
 }
 
 // Defaults to loopback. The external test additionally requires MYAGENTS_PUBLIC_TEST.
@@ -181,14 +232,17 @@ func TestParallelWindows(t *testing.T) {
 		t.Skip("explicit live test only")
 	}
 	a := nsgotest.Start(t, ui.Root, nsgotest.Size(1340, 840))
-	a.Type("id:path", filepath.Join(root, "release-notes"))
-	a.Press("id:open")
+	a.WaitFor("id:manual", 10*time.Second)
+	a.Press("id:manual")
+	a.Type("id:extraPath", filepath.Join(root, "release-notes"))
+	a.Press("id:addProject")
 	a.WaitFor("id:compose", 25*time.Second)
 	a.Press("id:compose")
 	a.Type("id:goal", "请给发布前的移动端检查写三条简短清单。仅回复文字，禁止访问文件或使用工具。")
 	a.Press("id:start")
 	a.WaitFor("id:changes", 25*time.Second)
 	a.Press("id:switchProject")
+	a.Press("id:toAdd")
 	a.Type("id:extraPath", filepath.Join(root, "design-system"))
 	a.Press("id:addProject")
 	a.WaitFor("id:compose", 25*time.Second)

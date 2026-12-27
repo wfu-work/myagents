@@ -57,7 +57,11 @@ func findFile(s *protocol.Snapshot, path string) *protocol.File {
 func (d desk) project() node {
 	return colGrow(d.bar("项目", d.actionLink("manage", "全部项目", d.jump("projects")), d.refresh(), d.button("createHere", "新建任务", i.Plus, true, d.jump("new"))), dynamic(func() node {
 		s := d.snap.Get()
-		title := line(12, box(css{Background: d.primary(), Padding: c.All(11), CornerRadius: 11}, icon(i.FolderGit2, 24, ink)), flexBox(col(4, short(s.Project, 21, d.fg, true), line(5, icon(i.GitBranch, 14, d.soft), short(s.Branch, 13, d.mid, false)))), d.actionLink("currentHost", "设备", d.jump("devices")))
+		devicePage, deviceTitle := "devices", "远程电脑"
+		if d.local != nil {
+			devicePage, deviceTitle = "computer", "我的电脑"
+		}
+		title := line(12, box(css{Background: d.primary(), Padding: c.All(11), CornerRadius: 11}, icon(i.FolderGit2, 24, ink)), flexBox(col(4, short(s.Project, 21, d.fg, true), line(5, icon(i.GitBranch, 14, d.soft), short(s.Branch, 13, d.mid, false)))), d.actionLink("currentHost", deviceTitle, d.jump(devicePage)))
 		head := line(7, text("工作区变更", 17, d.fg, true), gap(), d.actionLink("openDiff", "查看差异", d.jump("review")))
 		var tasks []node
 		for _, item := range s.Sessions {

@@ -32,6 +32,12 @@ type route struct {
 	detail, dark, compact, confirm                 bool
 }
 type app struct {
+	onDesktop                                 bool
+	dial                                      context.Context
+	cancelDial                                context.CancelFunc
+	localDrafts                               map[string]*c.Signal[string]
+	localSelected                             map[string]string
+	recent                                    *c.Signal[[]string]
 	notifyCfg                                 *c.Signal[notifyConfig]
 	tunneling, waitingReconnect               *c.Signal[bool]
 	syncHandle                                *c.DataSync
@@ -64,11 +70,16 @@ type desk struct {
 	r           route
 	width       pts
 	small, dark bool
+	titleBar    c.Edges
 }
 
-func Root(cx *c.Scope) node {
+func Root(cx *c.Scope) node { return root(cx, desktop) }
+
+func root(cx *c.Scope, onDesktop bool) node {
 	sig := func() *c.Signal[string] { return c.NewSignal(cx, "") }
 	a := &app{
+		onDesktop:        onDesktop,
+		recent:           c.NewSignalFunc(cx, loadRecent(cx.Storage()), nil),
 		cx:               cx,
 		notifyCfg:        c.NewSignal(cx, loadNotifyConfig(cx.Storage())),
 		tunneling:        c.NewSignal(cx, false),
@@ -99,13 +110,15 @@ func Root(cx *c.Scope) node {
 		if ok && err == nil {
 			a.cx.Post(func() {
 				a.remembered.Set(true)
-				if !desktop && os.Getenv("MYAGENTS_TEST_INVITE") == "" && !a.manualDisconnect && a.backend == nil {
+				if !onDesktop && os.Getenv("MYAGENTS_TEST_INVITE") == "" && !a.manualDisconnect && a.backend == nil {
 					a.begin("__saved__", true)
 				}
 			})
 		}
 	}()
-	envStart(a)
+	if onDesktop {
+		a.startLocal()
+	}
 	return c.Dynamic(func(x *c.Scope) node {
 		r := a.nav.Get()
 		w := x.Env().Window()
@@ -126,8 +139,19 @@ func Root(cx *c.Scope) node {
 			p.blue = c.RGB(0x1969dc)
 			p.good = c.RGB(0x168160)
 		}
-		d := desk{a, p, r, w.Width, w.Width < 760, r.dark}
-		root := css{Width: c.Pct(100), Height: c.Pct(100), Background: p.shell, Language: "zh-Hans", Padding: safe}
+		d := desk{a, p, r, w.Width, w.Width < 760, r.dark, x.Env().TitleBar()}
+		background := p.shell
+		if d.small && r.page != "" {
+			background = p.sheet
+		}
+		if !onDesktop {
+			foreground := c.StatusBarDark
+			if r.dark {
+				foreground = c.StatusBarLight
+			}
+			x.SetStatusBar(c.StatusBarSetting{Foreground: foreground})
+		}
+		root := css{Width: c.Pct(100), Height: c.Pct(100), Background: background, Language: "zh-Hans", Padding: safe}
 		return c.View{Style: root, StyleFunc: func() css {
 			pad := safe
 			pad.Bottom = max(safe.Bottom, x.Env().KeyboardHeight())
@@ -136,6 +160,16 @@ func Root(cx *c.Scope) node {
 	})
 }
 func (a *app) close() {
+	a.stopDial()
+	a.stopWatching()
+}
+func (a *app) stopDial() {
+	if a.cancelDial != nil {
+		a.cancelDial()
+		a.dial, a.cancelDial = nil, nil
+	}
+}
+func (a *app) stopWatching() {
 	liveConnected.Store(false)
 	if a.syncHandle != nil {
 		a.syncHandle.Stop()
@@ -152,16 +186,35 @@ func (a *app) close() {
 }
 func (a *app) cancelPendingConnect() {
 	a.manualDisconnect = true
-	a.close()
-	a.ctx = nil
+	a.stopDial()
 	a.busy.Set(false)
 	a.waitingReconnect.Set(false)
 	a.connection.Set("")
 	a.notice.Set("")
 }
+func (a *app) startLocal() {
+	r := a.nav.GetUntracked()
+	a.nav.Set(route{page: "startup", dark: r.dark, compact: r.compact})
+	a.begin("", false)
+}
 func (a *app) disconnect() {
 	a.manualDisconnect = true
-	a.close()
+	a.stopDial()
+	a.resetWorkspace()
+	if a.onDesktop {
+		a.startLocal()
+	} else {
+		a.nav.Set(route{dark: a.nav.GetUntracked().dark})
+	}
+}
+
+// Switch controllers only after the new host has returned a snapshot. A
+// failed or cancelled pairing must leave the local workspace intact.
+func (a *app) resetWorkspace() {
+	if a.local != nil {
+		a.localDrafts, a.localSelected = a.drafts, a.selected
+	}
+	a.stopWatching()
 	a.ctx = nil
 	a.snap.Set(&protocol.Snapshot{})
 	a.members.Set("")
@@ -180,7 +233,6 @@ func (a *app) disconnect() {
 	a.path.Set("")
 	a.imports.Set(&[]agent.Thread{})
 	a.drafts = map[string]*c.Signal[string]{}
-	a.nav.Set(route{dark: a.nav.GetUntracked().dark})
 }
 func (a *app) draft(key string) *c.Signal[string] {
 	return a.projectDraft(a.snap.GetUntracked().Epoch, key)
@@ -192,14 +244,25 @@ func (a *app) projectDraft(id, key string) *c.Signal[string] {
 	}
 	return a.drafts[key]
 }
+func (a *app) dialFailed(ctx context.Context, err error) {
+	a.cx.Post(func() {
+		if a.dial != ctx {
+			return
+		}
+		a.stopDial()
+		a.busy.Set(false)
+		a.waitingReconnect.Set(false)
+		a.connection.Set("")
+		a.notice.Set(err.Error())
+	})
+}
 func (a *app) begin(value string, isRemote bool) {
-	if a.busy.GetUntracked() || a.waitingReconnect.GetUntracked() || a.backend != nil {
+	if a.busy.GetUntracked() || a.dial != nil || (a.backend != nil && !(isRemote && a.local != nil)) {
 		return
 	}
 	isSaved := isRemote && value == "__saved__"
 	ctx, cancel := context.WithCancel(context.Background())
-	a.ctx = ctx
-	a.cancel = cancel
+	a.dial, a.cancelDial = ctx, cancel
 	a.notice.Set("")
 	if isSaved {
 		a.waitingReconnect.Set(true)
@@ -210,7 +273,7 @@ func (a *app) begin(value string, isRemote bool) {
 	go func() {
 		var b controller
 		var e error
-		var chosen, warning string
+		var credential string
 		if isRemote {
 			var peer *remote.Remote
 			if isSaved {
@@ -225,24 +288,16 @@ func (a *app) begin(value string, isRemote bool) {
 				}
 			} else {
 				peer, e = remote.Connect(ctx, strings.TrimSpace(value))
-				if e == nil && saveDeviceSecret(a.secrets, peer.Credential()) != nil {
-					warning = "系统安全存储不可用，下次需要重新配对"
+				if e == nil {
+					credential = peer.Credential()
 				}
 			}
 			b = peer
 		} else {
-			b, chosen, e = openLocal(ctx, value)
+			b, e = openLocal()
 		}
 		if e != nil {
-			cancel()
-			a.cx.Post(func() {
-				if a.ctx == ctx {
-					a.busy.Set(false)
-					a.waitingReconnect.Set(false)
-					a.connection.Set("")
-					a.notice.Set(e.Error())
-				}
-			})
+			a.dialFailed(ctx, e)
 			return
 		}
 		var state protocol.Snapshot
@@ -254,7 +309,7 @@ func (a *app) begin(value string, isRemote bool) {
 			}
 			attempt++
 			a.cx.Post(func() {
-				if a.ctx == ctx {
+				if a.dial == ctx {
 					a.connection.Set("电脑离线或正在重启，正在自动等待重连…")
 				}
 			})
@@ -268,16 +323,8 @@ func (a *app) begin(value string, isRemote bool) {
 			}
 		}
 		if e != nil {
-			cancel()
 			b.Close()
-			a.cx.Post(func() {
-				if a.ctx == ctx {
-					a.busy.Set(false)
-					a.waitingReconnect.Set(false)
-					a.connection.Set("")
-					a.notice.Set(e.Error())
-				}
-			})
+			a.dialFailed(ctx, e)
 			return
 		}
 		if ctx.Err() != nil {
@@ -285,10 +332,15 @@ func (a *app) begin(value string, isRemote bool) {
 			return
 		}
 		a.cx.Post(func() {
-			if a.ctx != ctx || ctx.Err() != nil {
+			if a.dial != ctx || ctx.Err() != nil {
 				b.Close()
 				return
 			}
+			a.dial, a.cancelDial = nil, nil
+			if a.backend != nil {
+				a.resetWorkspace()
+			}
+			a.ctx, a.cancel = ctx, cancel
 			if isRemote && !isSaved {
 				resetAlertCursor(a.cx.Storage())
 			}
@@ -303,15 +355,24 @@ func (a *app) begin(value string, isRemote bool) {
 			a.connection.Set("")
 			a.address.Set("")
 			a.path.Set("")
-			a.switching = chosen
+			if a.local != nil {
+				envStart(a)
+				if a.localDrafts != nil {
+					a.drafts, a.selected = a.localDrafts, a.localSelected
+					a.localDrafts, a.localSelected = nil, nil
+				}
+				if last, ok := a.cx.Storage().GetItem(lastProjectKey); ok && projectBy(&state, last) != nil {
+					a.switching = last
+				}
+			}
 			a.update(&state, true)
 			a.syncAndroidKeepAlive(a.notifyCfg.GetUntracked())
 			if a.nextAlert != "" {
 				a.openAlert(a.nextAlert)
 				a.nextAlert = ""
 			}
-			if warning != "" {
-				a.notice.Set(warning)
+			if credential != "" && saveDeviceSecret(a.secrets, credential) != nil {
+				a.notice.Set("系统安全存储不可用，下次需要重新配对")
 			} else if isRemote {
 				a.remembered.Set(true)
 			}
@@ -421,7 +482,7 @@ func (a *app) update(h *protocol.Snapshot, initial bool) {
 		if len(h.Projects) > 0 {
 			a.selectProject(h.Projects[0].Epoch, "work", "")
 		} else if old.Epoch != "" || initial {
-			a.selectProject("", "projects", "")
+			a.selectProject("", "work", "")
 		}
 		return
 	}
@@ -445,13 +506,21 @@ func (a *app) selectProject(id, page, session string) {
 			a.notice.Set("项目已经关闭")
 			return
 		}
-		s = &protocol.Snapshot{}
+		host := a.all.GetUntracked()
+		s = &protocol.Snapshot{Machine: host.Machine, Tools: host.Tools}
 	}
 	r := a.nav.GetUntracked()
-	if r.epoch != "" {
+	if r.page == "connect" && a.dial != nil {
+		a.cancelPendingConnect()
+		a.address.Set("")
+	}
+	if r.epoch != "" && projectBy(a.all.GetUntracked(), r.epoch) != nil {
 		a.selected[r.epoch] = r.sel
 	}
 	a.switching = ""
+	if a.local != nil && id != "" {
+		_ = a.cx.Storage().SetItem(lastProjectKey, id)
+	}
 	a.snap.Set(s)
 	a.manifest.Set(s.Version)
 	a.search.Set("")
@@ -505,10 +574,21 @@ func (a *app) command(x protocol.Command, done func(protocol.Result)) {
 func (a *app) jump(page string) func() {
 	return func() {
 		r := a.nav.GetUntracked()
-		if r.epoch == "" && page != "devices" && page != "more" && page != "projects" && page != "alerts" {
-			page = "projects"
+		if r.page == "connect" && page != "connect" {
+			if a.dial != nil {
+				a.cancelPendingConnect()
+			}
+			a.address.Set("")
 		}
-		r.page = page
+		target := page
+		if r.epoch == "" {
+			switch target {
+			case "work", "devices", "more", "projects", "alerts", "connect", "add", "computer":
+			default:
+				target = "work"
+			}
+		}
+		r.page = target
 		r.detail = false
 		r.confirm = false
 		a.notice.Set("")
@@ -541,7 +621,7 @@ func (d desk) banner() node {
 	return dynamic(func() node {
 		msg := d.notice.Get()
 		color := d.warn
-		if d.busy.Get() {
+		if d.busy.Get() && d.r.page != "startup" && d.r.page != "connect" && d.r.page != "" {
 			msg = "正在处理…"
 			color = d.blue
 		}
@@ -549,78 +629,22 @@ func (d desk) banner() node {
 			msg = s
 		}
 		if msg == "" {
+			// A wide Mac window fits the controls in the sidebar. Elsewhere
+			// keep a draggable strip clear of the page's own controls.
+			if d.small || d.r.page == "" || (d.backend == nil && d.r.page == "connect") || d.titleBar.Right > 0 {
+				return dragArea(css{Height: c.Pt(d.titleBar.Top)})
+			}
 			return box(css{})
 		}
 		t := text(msg, 13, color, true)
 		t.MaxLines = 3
-		return box(css{Padding: c.Symmetric(3, 14), Background: d.card}, line(8, icon(i.Info, 15, color), flexBox(t), d.symbol("dismiss", "关闭提示", i.X, func() { d.notice.Set("") })))
+		padding := c.Symmetric(3, 14)
+		padding.Left += d.titleBar.Left
+		padding.Right += d.titleBar.Right
+		return dragArea(css{Padding: padding, MinHeight: c.Pt(d.titleBar.Top), JustifyContent: c.JustifyCenter, Borders: c.Edges{Bottom: .6}, BorderColor: d.line},
+			line(8, icon(i.Info, 15, color), flexBox(t), d.symbol("dismiss", "关闭提示", i.X, func() { d.notice.Set("") })))
 	})
 }
 func (d desk) input(id, placeholder string, val *c.Signal[string], height pts, multi bool) node {
 	return c.Input{TestID: id, Multiline: multi, Placeholder: placeholder, Value: val.Get, OnChange: val.Set, NoAutoCorrect: true, Style: css{Height: c.Pt(height), FontSize: 14, CornerRadius: 8, Background: d.card, Color: d.fg, CaretColor: d.blue, PlaceholderColor: d.soft, Padding: c.Symmetric(9, 12)}}
-}
-func (d desk) welcome() node {
-	var items []node
-	head := line(11, brand(36), text("MyAgents", 24, d.fg, true))
-	items = append(items, head)
-	if desktop {
-		choose := func() {
-			d.cx.PickDirectories(c.PickDirectoriesOptions{}, func(list []c.Directory, e error) {
-				if e != nil {
-					d.notice.Set(e.Error())
-					return
-				}
-				if len(list) > 0 {
-					d.path.Set(list[0].Path)
-				}
-			})
-		}
-		items = append(items, d.button("rejoin", "返回后台工作区", i.PanelsTopLeft, true, func() { d.begin("", false) }), d.rule(), text("添加本机项目", 18, d.fg, true), text("选择受信任的 Git 根目录。后台使用本机 Codex、Claude Code 或 Antigravity，可写入文件。已授权的手机也能操作新项目。", 14, d.mid, false), d.input("path", "Git 仓库的绝对路径", d.path, 44, false), line(10, d.button("pick", "选择目录", i.FolderOpen, false, choose), gap(), d.button("open", "打开项目", i.ArrowRight, true, func() {
-			p := strings.TrimSpace(d.path.GetUntracked())
-			if p == "" {
-				d.notice.Set("请先选择仓库目录")
-				return
-			}
-			d.begin(p, false)
-		})), d.rule())
-	}
-	items = append(items, dynamic(func() node {
-		if d.waitingReconnect.Get() {
-			return col(10, text("正在自动连接已配对的电脑…", 15, d.blue, true), text("若电脑刚重启或网络切换中，恢复在线后将自动进入工作区，无需重新扫码。", 13, d.mid, false), d.button("cancelConnect", "取消连接", i.X, false, d.cancelPendingConnect), d.rule())
-		}
-		if !d.remembered.Get() {
-			return box(css{})
-		}
-		return col(10, d.button("reconnect", "重新连接已配对的电脑", i.Monitor, true, func() { d.begin("__saved__", true) }), d.actionLink("forget", "忘记这台电脑", func() {
-			if e := deleteDeviceSecret(d.secrets); e != nil {
-				d.notice.Set(e.Error())
-				return
-			}
-			resetAlertCursor(d.cx.Storage())
-			if d.cx.Env().CanBackgroundRefresh() {
-				_ = c.CancelBackgroundRefresh()
-			}
-			d.remembered.Set(false)
-		}), d.rule())
-	}))
-	scan := func() {
-		d.cx.ScanCode(c.ScanOptions{}, func(code *c.ScannedCode, e error) {
-			if e != nil {
-				d.notice.Set(e.Error())
-				return
-			}
-			if code != nil {
-				d.begin(code.Text, true)
-			}
-		})
-	}
-	items = append(items, text("连接电脑", 18, d.fg, true), text("首次配对请在电脑「设备」开启外网或局域网共享，扫码一次后即可长期自动重连。", 14, d.mid, false), d.button("scan", "扫描配对码", i.ScanLine, true, scan), d.input("invite", "粘贴一次性配对内容", d.address, 46, false), d.button("connect", "连接工作区", i.Link, false, func() { d.begin(d.address.GetUntracked(), true) }))
-	pad := d.inset()
-	panel := d.border(d.sheet)
-	panel.Padding = c.All(pad)
-	panel.Gap = 17
-	panel.Width = c.Pct(100)
-	panel.MaxWidth = c.Pt(550)
-	panel.AlignSelf = c.AlignCenter
-	return scroll(box(css{Padding: c.Symmetric(pad*1.8, pad)}, box(panel, items...)))
 }

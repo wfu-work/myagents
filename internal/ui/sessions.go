@@ -147,7 +147,7 @@ func (d desk) chat(id string, grid bool) node {
 			nav = append(nav, d.symbol("back", "返回任务", i.ChevronLeft, d.jump("work")))
 		}
 		nav = append(nav, flexBox(short(s.Title, 18, d.fg, true)), d.status(*s))
-		return box(css{Padding: c.Symmetric(10, pad), Gap: 4, Borders: c.Edges{Bottom: .6}, BorderColor: d.line}, line(8, nav...), line(8, icon(i.GitBranch, 14, d.mid), flexBox(short(data.Project+"  /  "+data.Branch, 13, d.mid, false)), d.actionLink("changes", fmt.Sprintf("变更审查 (%d)", len(data.Files)), d.jump("review"))))
+		return dragArea(css{Padding: c.Symmetric(10, pad), Gap: 4, Borders: c.Edges{Bottom: .6}, BorderColor: d.line}, line(8, nav...), line(8, icon(i.GitBranch, 14, d.mid), flexBox(short(data.Project+"  /  "+data.Branch, 13, d.mid, false)), d.actionLink("changes", fmt.Sprintf("变更审查 (%d)", len(data.Files)), d.jump("review"))))
 	})
 	ref := &c.Ref{}
 	messages := c.List{TestID: "messages-" + id, Ref: ref, Count: func() int {

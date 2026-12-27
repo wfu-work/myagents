@@ -55,6 +55,10 @@ func TestIndependentProjects(t *testing.T) {
 	}
 	h := open()
 	defer func() { h.Close() }()
+	empty, err := h.Watch(ctx, 0)
+	if err != nil || empty.Machine == "" || len(empty.Projects) != 0 || len(empty.Tools) != 3 || !empty.Tools[0].Available || empty.Tools[1].Available {
+		t.Fatalf("empty workspace identity: %+v, %v", empty, err)
+	}
 	one, e := h.Add(a)
 	if e != nil {
 		t.Fatal(e)
